@@ -1,0 +1,12 @@
+{
+  "name": "second-brain-starter",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "클로드 코드로 굴리는 개인 위키(세컨드 브레인)와 관제소를 내 PC에 구축한다",
+  "license": "MIT",
+  "scripts": {
+    "start": "node console/server.js",
+    "test": "node --test"
+  }
+}
