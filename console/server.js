@@ -31,8 +31,10 @@ const VIDEO = /\.(mp4|webm)$/i;
 
 // 열어줄 곳을 좁게 정한다. 로컬 전용이라도 ../로 아무 데나 읽히면 안 되고,
 // 설정 폴더를 통째로 열면 .credentials.json(로그인 토큰)까지 읽힌다 — 2026-08-02 실제로 새어서 좁힘.
+// 설치 전에는 VAULT가 빈 문자열이다. resolve("")는 실행 폴더로 풀려서
+// 허용 범위가 엉뚱하게 넓어지므로, 값이 있을 때만 넣는다.
 const ROOTS = [
-  resolve(VAULT),                                // 위키 전체
+  ...(VAULT ? [resolve(VAULT)] : []),            // 위키 전체
   resolve(join(CLAUDE_HOME, "skills")),          // 창구·절차 스킬만
 ];
 const ALLOW_FILES = new Set([resolve(join(CLAUDE_HOME, "settings.json"))]);
