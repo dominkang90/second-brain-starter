@@ -5,7 +5,10 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
-const 금지어 = ["rkdtk", "dominkang90", "rkdtkdwhd", "강상종"];
+// 숨겨야 하는 것만 넣는다: PC 사용자 이름, 개인 이메일, 실명.
+// 깃허브 아이디는 저장소 주소에 이미 드러나 있는 공개 정보라 여기 넣지 않는다 —
+// 넣으면 LICENSE의 저작권 표시(반드시 만든 사람을 적어야 한다)를 쓸 수 없다.
+const 금지어 = ["rkdtk", "rkdtkdwhd", "강상종"];
 const 건너뛸폴더 = new Set([".git", "node_modules", "logs", "backups", "disabled"]);
 
 function 모든파일(dir) {
