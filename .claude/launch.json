@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "스타터-관제소",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["console/server.js"],
+      "port": 4174
+    }
+  ]
+}

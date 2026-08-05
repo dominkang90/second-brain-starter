@@ -14,11 +14,14 @@ import { listMcp, planMcp, applyMcp, refreshMcp } from "./mcp.js";
 import { startRun, stopRun, runState, planRun, gitStatus, subscribe as subscribeRun } from "./run.js";
 import { scanActivity } from "./activity.js";
 import { paths, readConfig, isInstalled } from "./config.js";
+import { checkEnvironment, planInstall, runInstall } from "./setup.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const P = paths();
 // 위키 경로는 설치할 때 정해진다. 아직 없으면 빈 문자열 — 마법사 화면이 뜬다.
-const VAULT = process.env.WIKI_PATH || readConfig()?.vaultPath || "";
+// 설치 마법사가 끝나면 이 값이 바뀐다 — 그래서 const가 아니다.
+// 서버를 껐다 켜지 않아도 방금 만든 위키를 바로 읽어야 한다.
+let VAULT = process.env.WIKI_PATH || readConfig()?.vaultPath || "";
 const CLAUDE_HOME = process.env.CLAUDE_HOME || P.claudeHome;
 const CODEX_HOME = process.env.CODEX_HOME || P.codexHome;
 const PORT = Number(process.env.PORT) || 4173;
@@ -33,10 +36,14 @@ const VIDEO = /\.(mp4|webm)$/i;
 // 설정 폴더를 통째로 열면 .credentials.json(로그인 토큰)까지 읽힌다 — 2026-08-02 실제로 새어서 좁힘.
 // 설치 전에는 VAULT가 빈 문자열이다. resolve("")는 실행 폴더로 풀려서
 // 허용 범위가 엉뚱하게 넓어지므로, 값이 있을 때만 넣는다.
-const ROOTS = [
-  ...(VAULT ? [resolve(VAULT)] : []),            // 위키 전체
-  resolve(join(CLAUDE_HOME, "skills")),          // 창구·절차 스킬만
-];
+let ROOTS = [];
+function 허용범위다시계산() {
+  ROOTS = [
+    ...(VAULT ? [resolve(VAULT)] : []),          // 위키 전체
+    resolve(join(CLAUDE_HOME, "skills")),        // 창구·절차 스킬만
+  ];
+}
+허용범위다시계산();
 const ALLOW_FILES = new Set([resolve(join(CLAUDE_HOME, "settings.json"))]);
 // 그 안에 있더라도 비밀·잡음 파일은 막는다
 const DENY = /(^|[\\/])(\.git|node_modules)([\\/]|$)|(^|[\\/])\.(credentials|env)|\.credentials\.json|history\.jsonl|\.last-update|mcp-needs-auth/i;
@@ -111,6 +118,39 @@ refreshMcp().then((rows) => console.log(`MCP 도구 ${rows.length}개 확인`)).
 const server = createServer((req, res) => {
   // 내 PC에서만 쓴다 — 바깥에서 들어오는 요청은 받지 않는다
   const url = new URL(req.url, `http://localhost:${PORT}`);
+
+  // ── 설치 마법사 ────────────────────────────────────────────────
+  // 위키가 아직 없을 때 쓰는 통로. 다른 API는 위키가 있다고 치고 도니까 이게 맨 앞이다.
+  if (url.pathname.startsWith("/api/setup")) {
+    const send = (o, code = 200) => {
+      res.writeHead(code, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify(o));
+    };
+    const act = url.pathname.slice("/api/setup".length).replace(/^\//, "");
+
+    if (act === "state") return send({ ok: true, installed: isInstalled(), vaultPath: VAULT || null, home: P.home });
+    if (act === "check") return checkEnvironment().then((rows) => send({ ok: true, rows }));
+
+    if (req.method !== "POST") return send({ ok: false, error: "POST로 보내주세요" }, 405);
+    readBody(req)
+      .then(async (body) => {
+        if (act === "plan") return send(planInstall(body));
+        if (act === "install") {
+          const r = await runInstall(body);
+          // 방금 만든 위키를 바로 읽을 수 있게 갈아끼운다.
+          // 이게 없으면 마법사를 끝내고 들어간 관제소가 텅 비어 있다.
+          if (r.ok) {
+            VAULT = body.vaultPath;
+            허용범위다시계산();
+            startWatch(VAULT, { recursive: true }, "위키");
+          }
+          return send(r);
+        }
+        return send({ ok: false, error: "모르는 요청입니다" }, 404);
+      })
+      .catch((err) => send({ ok: false, error: err.message }, 400));
+    return;
+  }
 
   if (url.pathname === "/api/data") {
     try {

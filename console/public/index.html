@@ -39,6 +39,9 @@
   nav button[aria-selected=true]{color:var(--brand-500);border-bottom-color:var(--brand-500)}
   main{max-width:1160px;margin:0 auto;padding:22px 28px 60px}
   section[hidden]{display:none}
+  /* HTML의 hidden 속성은 우선순위가 제일 낮아서 위 display 규칙들에 진다.
+     설치 마법사가 탭 메뉴와 개수 표시를 숨길 때 실제로 사라지게 못박는다. */
+  nav[hidden], .counts[hidden]{display:none}
   .card{background:var(--bg-surface);border:1px solid var(--line-soft);border-radius:16px;padding:20px 22px;margin-bottom:16px}
   .card h2{font-size:15px;margin:0 0 4px;font-weight:800}
   .card .note{color:var(--ink-400);font-size:13px;margin:0 0 14px}
@@ -220,6 +223,21 @@
   .flist button{text-align:left;border:0;background:none;font:inherit;font-size:13px;color:var(--ink-700);
     padding:6px 8px;border-radius:7px;cursor:pointer;display:flex;gap:8px;align-items:center}
   .flist button:hover{background:var(--brand-50);color:var(--brand-500)}
+  .sw-steps{display:flex;gap:6px;margin:14px 0 18px;flex-wrap:wrap}
+  .sw-steps span{font-size:12px;font-weight:700;padding:5px 12px;border-radius:999px;
+    background:var(--bg-app);color:var(--ink-400);border:1px solid var(--line-soft)}
+  .sw-steps span.on{background:var(--brand-500);color:#fff;border-color:var(--brand-500)}
+  .sw-steps span.done{color:var(--mint);border-color:var(--mint)}
+  .sw-check{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
+  .sw-row{display:flex;align-items:center;gap:10px;padding:10px 13px;border-radius:11px;
+    border:1px solid var(--line-soft);background:var(--bg-app)}
+  .sw-row.ok{border-color:var(--mint);background:var(--mint-bg)}
+  .sw-row.ng{border-color:var(--coral);background:var(--coral-bg)}
+  .sw-row b{font-size:13.5px;flex:none;min-width:110px}
+  .sw-row span{font-size:12.5px;color:var(--ink-500)}
+  .sw-files{max-height:260px;overflow:auto;border:1px solid var(--line-soft);border-radius:11px;
+    padding:10px 13px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;
+    line-height:1.7;color:var(--ink-500)}
   .flow{display:flex;align-items:stretch;gap:10px;flex-wrap:wrap}
   .layer{flex:1;min-width:210px;background:var(--brand-50);border:1px solid var(--line-soft);border-radius:14px;padding:14px 16px}
   .lname{font-size:16px;font-weight:800;color:var(--brand-500)}
@@ -256,6 +274,15 @@
 <div class="modal" id="modal" hidden><div class="sheet" id="sheet"></div></div>
 <main>
   <div id="err"></div>
+  <section id="setup" hidden>
+    <div class="card">
+      <h2 id="sw-title">세컨드 브레인 만들기</h2>
+      <p class="note" id="sw-sub">몇 단계만 거치면 위키와 관제소가 준비됩니다.</p>
+      <div class="sw-steps" id="sw-steps"></div>
+      <div id="sw-body"></div>
+      <div class="act" id="sw-actions"></div>
+    </div>
+  </section>
   <section id="pipe">
     <div class="card canvas-card">
       <div class="canvas-head">
@@ -329,6 +356,139 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   if (b.dataset.tab === "act") startActivityPolling(); else stopActivityPolling();
 });
 
+// ── 설치 마법사 ────────────────────────────────────────────────
+// 위키가 아직 없으면 이 화면이 뜬다. 있으면 평소 관제소가 뜬다.
+const SW = { step: 0, vaultPath: "", mode: "create", plan: null, home: "" };
+const SW_STEPS = ["환영", "환경 점검", "위치 정하기", "미리보기", "만드는 중", "완료"];
+
+function swRender(){
+  document.getElementById("sw-steps").innerHTML = SW_STEPS.map((s, i) =>
+    `<span class="${i === SW.step ? "on" : i < SW.step ? "done" : ""}">${i < SW.step ? "✓ " : ""}${esc(s)}</span>`
+  ).join("");
+}
+
+function swShow(bodyHtml, actionsHtml){
+  document.getElementById("sw-body").innerHTML = bodyHtml;
+  document.getElementById("sw-actions").innerHTML = actionsHtml;
+  swRender();
+}
+
+function swWelcome(){
+  SW.step = 0;
+  swShow(`
+    <p style="font-size:14px;line-height:1.8">
+      이 프로그램은 <b>내 지식을 쌓는 위키</b>와, 그 위키가 어떻게 굴러가는지 보여주는
+      <b>관제소</b>를 만들어 줍니다.
+    </p>
+    <div class="flow" style="margin-top:16px">
+      <div class="layer"><div class="lname">모아둔 원본</div>
+        <div class="ldetail">자료를 그냥 던져두는 곳</div></div>
+      <div class="arrow">→</div>
+      <div class="layer"><div class="lname">정리된 지식</div>
+        <div class="ldetail">AI가 읽고 소화해서 쌓는 곳</div></div>
+      <div class="arrow">→</div>
+      <div class="layer"><div class="lname">만든 결과물</div>
+        <div class="ldetail">위키를 재료로 만든 글·영상</div></div>
+    </div>`,
+    `<button class="go" onclick="swCheck()">시작하기</button>`);
+}
+
+async function swCheck(){
+  SW.step = 1;
+  swShow(`<p class="note">잠시만요, 준비물을 확인하고 있습니다…</p>`, ``);
+  const r = await (await fetch("/api/setup/check")).json();
+  const 다됐나 = r.rows.filter(x => x.key !== "git").every(x => x.ok);
+  swShow(
+    `<div class="sw-check">${r.rows.map(x => `
+      <div class="sw-row ${x.ok ? "ok" : "ng"}">
+        <span>${x.ok ? "✅" : "⚠️"}</span><b>${esc(x.label)}</b><span>${esc(x.hint)}</span>
+      </div>`).join("")}</div>
+     ${다됐나 ? "" : `<div class="warn">빨간 항목을 먼저 해결해 주세요. 해결한 뒤 "다시 확인"을 누르면 됩니다.</div>`}`,
+    `${다됐나 ? `<button class="go" onclick="swWhere()">다음</button>` : `<button class="go" onclick="swCheck()">다시 확인</button>`}
+     <button class="ghost" onclick="swWelcome()">뒤로</button>`);
+}
+
+function swWhere(){
+  SW.step = 2;
+  const 기본 = SW.home + "\\WIKI";
+  swShow(`
+    <div class="form">
+      <div><label>위키를 만들 위치</label>
+        <input id="sw-path" value="${esc(SW.vaultPath || 기본)}">
+        <div class="hint">비어 있는 폴더여야 합니다. 없으면 새로 만들어 드립니다.</div></div>
+      <div><label>이미 만들어 둔 위키가 있나요?</label>
+        <div style="display:flex;gap:14px;font-size:13.5px;margin-top:4px">
+          <label><input type="radio" name="sw-mode" value="create" ${SW.mode === "create" ? "checked" : ""}> 새로 만들기</label>
+          <label><input type="radio" name="sw-mode" value="connect" ${SW.mode === "connect" ? "checked" : ""}> 연결만 하기</label>
+        </div>
+        <div class="hint">"연결만 하기"는 파일을 만들지 않고 그 폴더를 관제소에 연결만 합니다.</div></div>
+    </div>`,
+    `<button class="go" onclick="swPlan()">다음</button>
+     <button class="ghost" onclick="swCheck()">뒤로</button>`);
+}
+
+async function swPlan(){
+  SW.vaultPath = document.getElementById("sw-path").value.trim();
+  SW.mode = document.querySelector('input[name="sw-mode"]:checked').value;
+  const p = await api("/api/setup/plan", { vaultPath: SW.vaultPath, mode: SW.mode });
+  if (!p.ok){
+    swShow(`<div class="warn">${esc(p.error)}</div>`, `<button class="ghost" onclick="swWhere()">뒤로</button>`);
+    return;
+  }
+  SW.plan = p;
+  SW.step = 3;
+  swShow(`
+    <div class="ppath">${esc(SW.vaultPath)}</div>
+    ${SW.mode === "connect"
+      ? `<p class="note">파일은 만들지 않습니다. 이 폴더를 관제소에 연결만 합니다.</p>`
+      : `<p class="note">아래 <b>${SW.plan.files.length}개</b> 파일을 만듭니다.</p>
+         <div class="sw-files">${SW.plan.files.map(f => esc(f.path)).join("<br>")}</div>`}
+    <p class="note" style="margin-top:12px">여기에도 파일 하나를 만듭니다 (위키를 어디서든 부를 수 있게 하는 창구):<br>
+      <span class="path">${esc(SW.plan.routerSkill.path)}</span>
+      ${SW.plan.routerSkill.exists ? `<br><b style="color:var(--amber)">이미 있는 파일입니다. 옆에 <code>.백업</code>으로 남기고 새로 씁니다.</b>` : ""}</p>
+    <div class="form" style="margin-top:14px">
+      <label><input type="checkbox" id="sw-git" checked> 변경 이력을 남길 수 있게 준비 (git)</label><br>
+      <label><input type="checkbox" id="sw-sc" checked> 바탕화면 아이콘과 자동 시작 만들기</label>
+    </div>`,
+    `<button class="go" onclick="swInstall()">이대로 만들기</button>
+     <button class="ghost" onclick="swWhere()">뒤로</button>`);
+}
+
+async function swInstall(){
+  const withGit = document.getElementById("sw-git").checked;
+  const withShortcuts = document.getElementById("sw-sc").checked;
+  SW.step = 4;
+  swShow(`<p class="note">만들고 있습니다… 잠시만 기다려 주세요.</p>`, ``);
+  const r = await api("/api/setup/install",
+    { vaultPath: SW.vaultPath, mode: SW.mode, withGit, withShortcuts });
+  if (!r.ok){
+    swShow(`<div class="warn">${esc(r.error)}</div>`, `<button class="ghost" onclick="swPlan()">뒤로</button>`);
+    return;
+  }
+  SW.step = 5;
+  swShow(`
+    <p style="font-size:15px;font-weight:700;color:var(--mint)">✅ 다 됐습니다!</p>
+    <div class="ppath" style="margin-top:10px">${esc(SW.vaultPath)}</div>
+    <div class="warn" style="margin-top:14px">
+      <b>다음 한 가지만 더 하세요.</b><br>
+      위 폴더에서 클로드 코드를 열고 <b>"핵심맥락 인터뷰해줘"</b>라고 말해 보세요.
+      대화하면서 "나는 누구인가"를 채워 줍니다 — 이게 있어야 AI가 나에게 맞게 도와줍니다.
+    </div>`,
+    `<button class="go" onclick="location.reload()">관제소 열기</button>`);
+}
+
+async function swBoot(){
+  const s = await (await fetch("/api/setup/state")).json();
+  SW.home = s.home || "";
+  if (s.installed) return false;          // 이미 설치됨 → 평소 관제소
+  document.querySelector("nav").hidden = true;
+  document.getElementById("counts").hidden = true;
+  for (const id of TABS) { const el = document.getElementById(id); if (el) el.hidden = true; }
+  document.getElementById("setup").hidden = false;
+  swWelcome();
+  return true;                            // 마법사가 떴다
+}
+
 let lastShape = "";       // 위키 페이지·링크가 그대로면 지도를 다시 그리지 않는다 (끌어둔 위치 유지)
 let lastPipeShape = "";   // 파이프라인 노드가 바뀌면 캔버스를 새로 배치한다
 
@@ -365,7 +525,8 @@ async function load(reason){
   drawHealth(d.health);
 }
 
-load();
+// 위키가 아직 없으면 설치 마법사, 있으면 평소 관제소
+swBoot().then((마법사가떴나) => { if (!마법사가떴나) load(); });
 
 // 위키 파일이 바뀌면 서버가 알려준다 — 알림을 받으면 다시 읽는다.
 // AI를 안 부르므로 토큰이 들지 않는다.
