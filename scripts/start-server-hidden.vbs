@@ -3,8 +3,8 @@
 
 Dim fso, shell, scriptDir, root
 Set fso = CreateObject("Scripting.FileSystemObject")
-scriptDir = fso.GetParentFolderName(WScript.ScriptFullName)   ' ...\wiki-console\scripts
-root = fso.GetParentFolderName(scriptDir)                     ' ...\wiki-console
+scriptDir = fso.GetParentFolderName(WScript.ScriptFullName)   ' ...\second-brain-starter\scripts
+root = fso.GetParentFolderName(scriptDir)                     ' ...\second-brain-starter
 
 Set shell = CreateObject("WScript.Shell")
 shell.Run "cmd /c chcp 65001>nul && cd /d """ & root & """ && node console\server.js >> logs\server.log 2>&1", 0, False
