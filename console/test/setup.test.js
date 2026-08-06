@@ -7,9 +7,10 @@ import { join, dirname } from "node:path";
 // ⚠️ setup.js를 불러오기 **전에** 설정 위치를 임시 폴더로 돌려놓는다.
 // 이게 없으면 테스트가 사용자의 진짜 ~/.claude/skills/wiki/SKILL.md를 덮어쓴다.
 process.env.SBS_CLAUDE_HOME = mkdtempSync(join(tmpdir(), "sbs-claude-"));
+process.env.SBS_CODEX_HOME = mkdtempSync(join(tmpdir(), "sbs-codex-"));
 process.env.SBS_CONFIG = join(mkdtempSync(join(tmpdir(), "sbs-cfg-")), "config.json");
 
-const { checkEnvironment, planInstall, runInstall } = await import("../setup.js");
+const { checkEnvironment, planInstall, runInstall, routerTargets } = await import("../setup.js");
 
 test("환경 점검은 항목마다 ok와 안내를 준다", async () => {
   const rows = await checkEnvironment();
@@ -59,6 +60,29 @@ test("창구 스킬은 임시 폴더에 쓰이고 볼트 경로가 박힌다", a
   const t = readFileSync(창구, "utf8");
   assert.ok(t.includes(dir), "볼트 경로가 박혀야 한다");
   assert.ok(!t.includes("{{VAULT}}"), "자리표시자가 남아 있으면 안 된다");
+});
+
+test("클로드와 코덱스 양쪽에 창구 스킬을 깐다", async () => {
+  const dir = join(mkdtempSync(join(tmpdir(), "sbs-")), "WIKI");
+  await runInstall({ vaultPath: dir, mode: "create", withGit: false, withShortcuts: false });
+  for (const home of [process.env.SBS_CLAUDE_HOME, process.env.SBS_CODEX_HOME]) {
+    const 창구 = join(home, "skills", "wiki", "SKILL.md");
+    assert.ok(existsSync(창구), `창구 스킬이 없다: ${home}`);
+    assert.ok(readFileSync(창구, "utf8").includes(dir), `볼트 경로가 안 박혔다: ${home}`);
+  }
+});
+
+test("안 쓰는 도구의 폴더는 새로 만들지 않는다", () => {
+  // 설정 폴더가 아예 없는 도구는 그 사람이 안 쓰는 도구다.
+  // 거기에 폴더를 만들어 두면 쓰지도 않는 자리에 파일이 생긴다.
+  const 없는곳 = join(tmpdir(), "sbs-없는도구-" + Date.now());
+  const 원래 = process.env.SBS_CODEX_HOME;
+  process.env.SBS_CODEX_HOME = 없는곳;
+  try {
+    const 대상 = routerTargets();
+    assert.ok(!대상.some((t) => t.path.startsWith(없는곳)), "없는 도구가 대상에 들어갔다");
+    assert.ok(!existsSync(없는곳), "없는 도구 폴더가 만들어졌다");
+  } finally { process.env.SBS_CODEX_HOME = 원래; }
 });
 
 test("이미 있던 창구 스킬은 덮어쓰기 전에 백업한다", async () => {

@@ -15,7 +15,7 @@ export function paths() {
     // 특히 claudeHome은 설치할 때 실제로 파일을 쓰는 곳이라,
     // 이 통로가 없으면 테스트가 사용자의 진짜 설정을 덮어쓴다.
     claudeHome: process.env.SBS_CLAUDE_HOME || join(homedir(), ".claude"),
-    codexHome: join(homedir(), ".codex"),
+    codexHome: process.env.SBS_CODEX_HOME || join(homedir(), ".codex"),
     configFile: process.env.SBS_CONFIG || join(ROOT, "config.json"),
     root: ROOT,
     templates: join(ROOT, "templates"),

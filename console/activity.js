@@ -25,6 +25,46 @@ function tail(path, maxBytes = 60_000) {
   } finally { closeSync(fd); }
 }
 
+// 앞부분만 읽는다 — 코덱스 턴 파일은 하나가 수 MB라 통째로 열면 느리다
+function head(path, maxBytes = 64_000) {
+  const fd = openSync(path, "r");
+  try {
+    const buf = Buffer.alloc(maxBytes);
+    const n = readSync(fd, buf, 0, maxBytes, 0);
+    return buf.toString("utf8", 0, n);
+  } finally { closeSync(fd); }
+}
+
+// 코덱스 세션의 작업 폴더를 찾는다.
+// session_index.jsonl에는 폴더 경로가 없고 턴 파일에만 있는데, 다행히
+// **파일 이름에 세션 id가 들어 있어서**(rollout-...-<id>.jsonl) 파일을 열지 않고 고를 수 있다.
+// 경로는 첫 줄(session_meta)에 있으니 앞부분만 읽으면 된다.
+function codexCwds(codexHome, ids) {
+  const out = new Map();
+  if (!ids.size) return out;
+  const 남은 = new Set(ids);
+  const 볼폴더 = [join(codexHome, "sessions")];
+  while (볼폴더.length && 남은.size) {
+    let entries;
+    const dir = 볼폴더.pop();
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) { 볼폴더.push(p); continue; }
+      if (!e.name.endsWith(".jsonl")) continue;
+      const id = [...남은].find((x) => e.name.includes(x));
+      if (!id) continue;
+      남은.delete(id);
+      try {
+        const 첫줄 = head(p).split("\n")[0];
+        const cwd = JSON.parse(첫줄)?.payload?.cwd;
+        if (cwd) out.set(id, cwd);
+      } catch {}
+    }
+  }
+  return out;
+}
+
 const CLAUDE_MODEL_LABEL = {
   "claude-opus-5": "오퍼스 5", "claude-sonnet-5": "소네트 5", "claude-haiku-4-5-20251001": "하이쿠 4.5",
   "claude-fable-5": "페이블 5",
@@ -187,11 +227,16 @@ export function scanCodex(codexHome) {
     }
   }
 
+  // 상세(detail)는 최근 것만 캐서 대부분 폴더 경로가 비어 있다.
+  // 비어 있는 것만 파일 이름으로 찾아 채운다 — 이게 없으면 "폴더 보기" 버튼이 안 뜬다.
+  const 못채운것 = new Set(items.filter((i) => !detail.get(i.id)?.cwd).map((i) => i.id));
+  const 보충 = codexCwds(codexHome, 못채운것);
+
   return items.map((i) => {
     const d = detail.get(i.id);
     return {
       app: "codex", id: i.id, project: i.thread_name || "(이름 없음)",
-      cwd: d?.cwd || null,
+      cwd: d?.cwd || 보충.get(i.id) || null,
       model: d?.model || null, kind: d?.subagent ? "판단" : "say",
       text: d?.lastEvent || "", updatedAt: i.updated_at,
       live: now - new Date(i.updated_at).getTime() < LIVE_MS,

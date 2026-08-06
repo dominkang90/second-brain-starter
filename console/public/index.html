@@ -397,13 +397,19 @@ async function swCheck(){
   SW.step = 1;
   swShow(`<p class="note">잠시만요, 준비물을 확인하고 있습니다…</p>`, ``);
   const r = await (await fetch("/api/setup/check")).json();
-  const 다됐나 = r.rows.filter(x => x.key !== "git").every(x => x.ok);
+  // 꼭 필요한 건 Node와 "AI 도구 하나"뿐이다 — 클로드든 코덱스든 상관없다.
+  // 개별 도구 줄과 로그인 상태는 알려만 주고 막지 않는다.
+  // 확인 명령이 버전에 따라 다르게 나올 수 있어서, 그것 때문에 설치를 못 하면 손해가 더 크다.
+  const 꼭필요 = ["node", "ai"];
+  const 다됐나 = r.rows.filter(x => 꼭필요.includes(x.key)).every(x => x.ok);
+  const 경고 = r.rows.filter(x => !x.ok && !꼭필요.includes(x.key));
   swShow(
     `<div class="sw-check">${r.rows.map(x => `
       <div class="sw-row ${x.ok ? "ok" : "ng"}">
         <span>${x.ok ? "✅" : "⚠️"}</span><b>${esc(x.label)}</b><span>${esc(x.hint)}</span>
       </div>`).join("")}</div>
-     ${다됐나 ? "" : `<div class="warn">빨간 항목을 먼저 해결해 주세요. 해결한 뒤 "다시 확인"을 누르면 됩니다.</div>`}`,
+     ${!다됐나 ? `<div class="warn">빨간 항목을 먼저 해결해 주세요. 해결한 뒤 "다시 확인"을 누르면 됩니다.</div>`
+       : 경고.length ? `<div class="warn">빨간 항목이 있지만 설치는 진행할 수 있습니다. 나중에 해결하셔도 됩니다.</div>` : ""}`,
     `${다됐나 ? `<button class="go" onclick="swWhere()">다음</button>` : `<button class="go" onclick="swCheck()">다시 확인</button>`}
      <button class="ghost" onclick="swWelcome()">뒤로</button>`);
 }
@@ -443,9 +449,12 @@ async function swPlan(){
       ? `<p class="note">파일은 만들지 않습니다. 이 폴더를 관제소에 연결만 합니다.</p>`
       : `<p class="note">아래 <b>${SW.plan.files.length}개</b> 파일을 만듭니다.</p>
          <div class="sw-files">${SW.plan.files.map(f => esc(f.path)).join("<br>")}</div>`}
-    <p class="note" style="margin-top:12px">여기에도 파일 하나를 만듭니다 (위키를 어디서든 부를 수 있게 하는 창구):<br>
-      <span class="path">${esc(SW.plan.routerSkill.path)}</span>
-      ${SW.plan.routerSkill.exists ? `<br><b style="color:var(--amber)">이미 있는 파일입니다. 옆에 <code>.백업</code>으로 남기고 새로 씁니다.</b>` : ""}</p>
+    <p class="note" style="margin-top:12px">여기에도 파일을 만듭니다 (위키를 어디서든 부를 수 있게 하는 창구):<br>
+      ${SW.plan.routerSkills.length
+        ? SW.plan.routerSkills.map(r => `<b>${esc(r.tool)}</b> <span class="path">${esc(r.path)}</span>` +
+            (r.exists ? `<br><b style="color:var(--amber)">이미 있는 파일입니다. 옆에 <code>.백업</code>으로 남기고 새로 씁니다.</b>` : "")
+          ).join("<br>")
+        : `<b style="color:var(--amber)">깔려 있는 AI 도구를 못 찾아서 창구는 건너뜁니다.</b>`}</p>
     <div class="form" style="margin-top:14px">
       <label><input type="checkbox" id="sw-git" checked> 변경 이력을 남길 수 있게 준비 (git)</label><br>
       <label><input type="checkbox" id="sw-sc" checked> 바탕화면 아이콘과 자동 시작 만들기</label>
@@ -471,7 +480,7 @@ async function swInstall(){
     <div class="ppath" style="margin-top:10px">${esc(SW.vaultPath)}</div>
     <div class="warn" style="margin-top:14px">
       <b>다음 한 가지만 더 하세요.</b><br>
-      위 폴더에서 클로드 코드를 열고 <b>"핵심맥락 인터뷰해줘"</b>라고 말해 보세요.
+      위 폴더에서 <b>클로드 코드나 코덱스</b>를 열고 <b>"핵심맥락 인터뷰해줘"</b>라고 말해 보세요.
       대화하면서 "나는 누구인가"를 채워 줍니다 — 이게 있어야 AI가 나에게 맞게 도와줍니다.
     </div>`,
     `<button class="go" onclick="location.reload()">관제소 열기</button>`);
