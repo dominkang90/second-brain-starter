@@ -2,5 +2,9 @@
 # LF로 받으면 cmd가 배치 파일을 잘못 쪼개서 한 줄도 제대로 실행하지 못한다 (2026-08-05 실제로 겪음).
 *.bat text eol=crlf
 *.cmd text eol=crlf
-*.vbs text eol=crlf
 *.ps1 text eol=crlf
+
+# .vbs는 UTF-16LE로 저장한다 — wscript가 UTF-8을 못 읽어서 한글이 깨진다.
+# UTF-16에서는 줄바꿈이 두 바이트(0D 00 0A 00)라, git이 줄바꿈을 손대면 파일이 깨진다.
+# 그래서 아예 손대지 말라고(-text) 못박는다.
+*.vbs -text
