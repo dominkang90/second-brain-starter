@@ -15,6 +15,8 @@ import { startRun, stopRun, runState, planRun, gitStatus, subscribe as subscribe
 import { scanActivity } from "./activity.js";
 import { paths, readConfig, isInstalled } from "./config.js";
 import { checkEnvironment, planInstall, runInstall } from "./setup.js";
+import { diagnose, localDate } from "./diagnose.js";
+import { saveReport, lastReports, readProposal, planTags, applyTags, loopPrompt, vaultStatus, strayChanges } from "./loop.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const P = paths();
@@ -218,6 +220,57 @@ const server = createServer((req, res) => {
   }
 
   // ── 오더 (클로드에게 실제로 일 시키기) ───────────────────────────
+  // ── 루프 (진단 → 처방) ───────────────────────────────────────
+  if (url.pathname.startsWith("/api/loop")) {
+    const send = (o, code = 200) => {
+      res.writeHead(code, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify(o));
+    };
+    const act = url.pathname.slice("/api/loop".length).replace(/^\//, "");
+    try {
+      if (act === "diagnose") {
+        // 계산만 한다 — 아무것도 쓰지 않으니 몇 번을 눌러도 안전하다
+        return send({ ok: true, ...diagnose(VAULT), 지난보고서: lastReports(VAULT, 2) });
+      }
+      if (req.method !== "POST") return send({ ok: false, error: "POST로 보내주세요" }, 405);
+      readBody(req)
+        .then((body) => {
+          if (act === "report") return send(saveReport(VAULT, diagnose(VAULT)));
+          if (act === "ai/prompt") {
+            const 날짜 = localDate();
+            const 결과 = diagnose(VAULT);
+            return vaultStatus(VAULT).then((g) =>
+              send({ ok: true, 날짜, prompt: loopPrompt(VAULT, 결과, 날짜), 전줄: g.줄 }));
+          }
+          if (act === "ai/check") {
+            // vaultStatus가 실패하면 g.ok===false에 g.줄=[]가 온다. 그걸 그대로 strayChanges에
+            // 넘기면 "딴 것 0건"이 되어 화면에 "깨끗함"으로 보인다 — 확인 못 한 것과
+            // 확인해서 깨끗한 것은 구분해야 한다(이 감시가 --dangerously-skip-permissions를
+            // 막는 유일한 그물이라서다).
+            return vaultStatus(VAULT).then((g) => {
+              if (!g.ok) return send({ ok: false, 확인못함: true, error: g.error });
+              return send({ ok: true, ...strayChanges(body.전줄, g.줄, body.날짜) });
+            });
+          }
+          if (act === "tags/plan") {
+            const p = body.제안 || readProposal(VAULT, body.날짜);
+            if (p.ok === false) return send(p, 400);
+            return send({ ...planTags(VAULT, p), 후보: p.후보 || [] });
+          }
+          if (act === "tags/apply") {
+            const p = body.제안 || readProposal(VAULT, body.날짜);
+            if (p.ok === false) return send(p, 400);
+            return send(applyTags(VAULT, p));
+          }
+          return send({ ok: false, error: "모르는 요청입니다" }, 404);
+        })
+        .catch((err) => send({ ok: false, error: err.message }, 400));
+      return;
+    } catch (err) {
+      return send({ ok: false, error: String(err && err.message ? err.message : err) }, 500);
+    }
+  }
+
   if (url.pathname.startsWith("/api/run")) {
     const send = (o, code = 200) => {
       res.writeHead(code, { "Content-Type": "application/json; charset=utf-8" });

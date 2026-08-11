@@ -238,6 +238,8 @@
   .sw-files{max-height:260px;overflow:auto;border:1px solid var(--line-soft);border-radius:11px;
     padding:10px 13px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;
     line-height:1.7;color:var(--ink-500)}
+  .fold{border:1px solid var(--line-soft);border-radius:11px;padding:8px 12px;margin-bottom:6px}
+  .fold summary{cursor:pointer;font-size:13.5px}
   .flow{display:flex;align-items:stretch;gap:10px;flex-wrap:wrap}
   .layer{flex:1;min-width:210px;background:var(--brand-50);border:1px solid var(--line-soft);border-radius:14px;padding:14px 16px}
   .lname{font-size:16px;font-weight:800;color:var(--brand-500)}
@@ -269,6 +271,7 @@
     <button data-tab="map" aria-selected="false">지도</button>
     <button data-tab="dec" aria-selected="false">결정</button>
     <button data-tab="health" aria-selected="false">건강</button>
+  <button data-tab="loop">루프</button>
   </nav>
 </header>
 <div class="modal" id="modal" hidden><div class="sheet" id="sheet"></div></div>
@@ -281,6 +284,20 @@
       <div class="sw-steps" id="sw-steps"></div>
       <div id="sw-body"></div>
       <div class="act" id="sw-actions"></div>
+    </div>
+  </section>
+  <section id="loop" hidden>
+    <div class="card">
+      <h2>위키 루프</h2>
+      <p class="note">위키에서 빈 칸과 끊긴 고리를 찾고, 태그로 자료를 이어 소재 후보를 뽑는다. 진단은 AI를 부르지 않아 사용량이 들지 않는다.</p>
+      <div class="act">
+        <button class="go" onclick="loopDiagnose()">진단하기</button>
+        <button class="ghost" onclick="loopReport()">보고서로 남기기</button>
+        <button class="go" onclick="loopAsk()">묶고 기획 뽑기</button>
+        <button class="ghost" onclick="loopProposal()">제안 보기</button>
+      </div>
+      <div id="loop-delta"></div>
+      <div id="loop-body"><p class="note">아직 진단하지 않았습니다.</p></div>
     </div>
   </section>
   <section id="pipe">
@@ -349,11 +366,12 @@
 const FOLDER_COLOR = { "개념":"#5b2a6e", "요약":"#10b981", "인사이트":"#ff6b5b", "콘텐츠아이디어":"#f59e0b" };
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
-const TABS = ["pipe","act","map","dec","health"];
+const TABS = ["pipe","act","map","dec","health","loop"];
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll("nav button").forEach(x => x.setAttribute("aria-selected", x === b));
   TABS.forEach(id => document.getElementById(id).hidden = (id !== b.dataset.tab));
   if (b.dataset.tab === "act") startActivityPolling(); else stopActivityPolling();
+  if (b.dataset.tab === "loop") loopDiagnose();   // 진단은 사용량이 안 드니 열자마자 돌린다
 });
 
 // ── 설치 마법사 ────────────────────────────────────────────────
@@ -498,6 +516,126 @@ async function swBoot(){
   return true;                            // 마법사가 떴다
 }
 
+// ── 위키 루프 ──────────────────────────────────────────────────
+// 진단은 계산만 한다(사용량 0). 보고서로 남길 때만 파일을 쓴다.
+let LOOP = null;
+
+const 항목이름 = {
+  끊긴링크: "끊긴 링크", 고아페이지: "아무도 안 가리키는 페이지", 목차누락: "목차에 빠진 페이지",
+  빈섹션: "빈 섹션", 출처없음: "출처 없는 페이지", 낡은페이지: "30일 넘게 안 고친 페이지",
+  태그없는파일: "태그 없는 파일", 머릿말없음: "머릿말이 없는 파일", 합칠태그: "합칠 만한 태그",
+  외톨이태그: "한 번만 쓰인 태그", 검증없음: "검증 표시 없음", 안쓰인raw: "위키에서 안 쓰인 원본",
+};
+const 참고항목 = new Set(["검증없음", "안쓰인raw", "머릿말없음"]);
+
+// 관제소를 켜 둔 채 하루가 지나도 한 번만 남기게 막는 빗장.
+// 파일이 바뀔 때마다 진단이 다시 도는데, 그때마다 보고서를 쓰면 파일만 쌓인다.
+let 오늘보고서남김 = false;
+
+async function loopDiagnose(){
+  document.getElementById("loop-body").innerHTML = `<p class="note">읽는 중…</p>`;
+  LOOP = await (await fetch("/api/loop/diagnose")).json();
+
+  // 오늘 보고서가 아직 없으면 한 번 남긴다.
+  // 이력이 있어야 다음 진단에서 "빈칸이 5개에서 2개로 줄었다"가 보인다 — 그게 루프의 조건이다.
+  if (LOOP.ok && !오늘보고서남김) {
+    오늘보고서남김 = true;
+    const 최신 = (LOOP.지난보고서 || [])[0];
+    if (!최신 || 최신.날짜 !== LOOP.기준.날짜) {
+      await api("/api/loop/report", {});
+      LOOP = await (await fetch("/api/loop/diagnose")).json();   // 방금 남긴 걸 반영해 증감을 다시 읽는다
+    }
+  }
+  loopDraw();
+}
+
+function loopDraw(){
+  if (!LOOP || !LOOP.ok) {
+    document.getElementById("loop-body").innerHTML = `<div class="warn">${esc(LOOP && LOOP.error || "진단하지 못했습니다")}</div>`;
+    return;
+  }
+  const [최신, 그전] = LOOP.지난보고서 || [];
+  document.getElementById("loop-delta").innerHTML = (최신 && 그전)
+    ? `<div class="sw-check">${Object.keys(LOOP.수치).filter(k => k in 최신.수치 && k in 그전.수치 && !참고항목.has(k)).map(k => {
+        const d = 최신.수치[k] - 그전.수치[k];
+        const 표시 = d === 0 ? "–" : (d < 0 ? `▼${-d}` : `▲${d}`);
+        return `<div class="sw-row ${d < 0 ? "ok" : d > 0 ? "ng" : ""}">
+          <b>${esc(항목이름[k] || k)}</b><span>${그전.수치[k]} → ${최신.수치[k]}  ${표시}</span></div>`;
+      }).join("")}</div>`
+    : `<p class="note">보고서가 두 장 이상 쌓이면 여기에 지난번 대비 증감이 나옵니다.</p>`;
+
+  // 상세 항목은 파일 경로가 아니라 설명 문장이다 ("갑 → [[을]]", 태그 이름 등).
+  // 그래서 누르면 열리는 버튼이 아니라 그냥 글로 보여준다.
+  const 줄 = (k) => {
+    const 목록 = LOOP.상세[k] || [];
+    const 참고 = 참고항목.has(k);
+    return `<details class="fold"><summary>${참고 ? "· " : ""}${esc(항목이름[k] || k)} <b>${목록.length}건</b>${참고 ? " (참고)" : ""}</summary>
+      <div class="sw-files">${목록.slice(0, 50).map(x => esc(String(x))).join("<br>")}
+      ${목록.length > 50 ? `<br><span class="note">…외 ${목록.length - 50}건</span>` : ""}</div></details>`;
+  };
+  document.getElementById("loop-body").innerHTML =
+    `<p class="note">위키 ${LOOP.기준.위키}장 · 원본 ${LOOP.기준.raw}개 기준</p>` +
+    Object.keys(항목이름).filter(k => !참고항목.has(k)).map(줄).join("") +
+    `<hr>` + [...참고항목].map(줄).join("");
+}
+
+async function loopReport(){
+  const r = await api("/api/loop/report", {});
+  if (!r.ok) { alert(r.error || "저장하지 못했습니다"); return; }
+  await loopDiagnose();
+  alert("보고서를 남겼습니다:\n" + r.file);
+}
+
+// AI에게 한 번 시킨다. 기존 오더 실행부(run.js)를 그대로 쓴다 —
+// r.ok 검사와 showRunBox 호출 모두 confirmRun()(1073줄 부근)과 같은 방식이다.
+async function loopAsk(){
+  const p = await api("/api/loop/ai/prompt", {});
+  if (!p.ok) { alert(p.error || "준비하지 못했습니다"); return; }
+  if (!confirm("클로드에게 태그와 소재를 뽑아 달라고 시킵니다.\n사용량이 듭니다. 진행할까요?")) return;
+  const r = await api("/api/run/start", { prompt: p.prompt, label: "위키 루프" });
+  if (!r.ok) return note(r.error || "시작하지 못했습니다", true);
+  LOOP_AI = { 날짜: p.날짜, 전줄: p.전줄 };
+  showRunBox("위키 루프", p.prompt);
+}
+let LOOP_AI = null;
+
+// AI가 끝난 뒤 제안을 읽어 미리보기를 만든다.
+// LOOP_AI가 없으면(새로고침 등) 오늘 날짜로 제안 파일이 있는지 먼저 찾아본다 —
+// 파일은 디스크에 그대로 있으니 AI를 다시 부를 필요가 없다.
+async function loopProposal(){
+  if (!LOOP_AI) {
+    const d = await (await fetch("/api/loop/diagnose")).json();
+    if (d.ok) LOOP_AI = { 날짜: d.기준.날짜, 전줄: null };
+  }
+  if (!LOOP_AI) { alert("먼저 '묶고 기획 뽑기'를 눌러 주세요."); return; }
+
+  // 전줄이 없으면(디스크에서 막 찾아온 경우) 시작 시점 상태를 모르니 딴짓 감시를 건너뛴다.
+  const 확인못함 = !LOOP_AI.전줄;
+  const 확인 = 확인못함 ? null : await api("/api/loop/ai/check", LOOP_AI);
+  const r = await api("/api/loop/tags/plan", { 날짜: LOOP_AI.날짜 });
+  if (!r.ok) { LOOP_AI = null; alert("먼저 '묶고 기획 뽑기'를 눌러 주세요."); return; }
+  document.getElementById("loop-body").innerHTML =
+    (확인못함
+      ? `<div class="warn">이번엔 딴짓 확인을 못 했습니다 (시작 시점 상태를 몰라서).</div>`
+      : (확인.확인못함
+        ? `<div class="warn">딴짓 확인을 하지 못했습니다: ${esc(확인.error || "git 상태를 못 읽었습니다")}</div>`
+        : (확인.ok ? "" : `<div class="warn">AI가 제안 파일 말고 다른 것도 건드렸습니다:<br>${확인.딴것.map(esc).join("<br>")}<br><b>되돌리려면 위키 폴더에서 git checkout 하세요.</b></div>`))) +
+    `<p class="note">태그를 <b>${r.바뀔것}개</b> 파일에 적용합니다. (건너뜀 ${r.건너뛴것}개)</p>` +
+    `<div class="sw-files">${r.항목.map(x => x.건너뜀
+      ? `${esc(x.path)} — 건너뜀: ${esc(x.건너뜀)}`
+      : `${esc(x.path)}<br>&nbsp;&nbsp;- ${esc(x.전)}<br>&nbsp;&nbsp;+ ${esc(x.후)}`).join("<br>")}</div>` +
+    `<div class="act"><button class="go" onclick="loopApply()">이대로 적용</button></div>` +
+    `<h3>소재 후보</h3>` +
+    `<div class="flist">${(r.후보 || []).map((c, i) =>
+      `<div>${i + 1}. <b>${esc(c.제목)}</b><br><span class="note">묶인 것: ${(c.묶인것 || []).map(esc).join(", ")}<br>왜 지금: ${esc(c.왜지금 || "")}</span></div>`).join("")}</div>`;
+}
+
+async function loopApply(){
+  const r = await api("/api/loop/tags/apply", { 날짜: LOOP_AI.날짜 });
+  if (!r.ok) { alert(r.error || "적용하지 못했습니다"); return; }
+  alert(`태그 ${r.적용}개 적용했습니다. (건너뜀 ${r.건너뜀}개)\n백업을 남겼습니다.`);
+  await loopDiagnose();
+}
 let lastShape = "";       // 위키 페이지·링크가 그대로면 지도를 다시 그리지 않는다 (끌어둔 위치 유지)
 let lastPipeShape = "";   // 파이프라인 노드가 바뀌면 캔버스를 새로 배치한다
 

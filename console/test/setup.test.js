@@ -60,6 +60,7 @@ test("창구 스킬은 임시 폴더에 쓰이고 볼트 경로가 박힌다", a
   const t = readFileSync(창구, "utf8");
   assert.ok(t.includes(dir), "볼트 경로가 박혀야 한다");
   assert.ok(!t.includes("{{VAULT}}"), "자리표시자가 남아 있으면 안 된다");
+  assert.ok(!t.includes("{{CONSOLE}}"), "관제소 자리표시자도 남아 있으면 안 된다");
 });
 
 test("클로드와 코덱스 양쪽에 창구 스킬을 깐다", async () => {

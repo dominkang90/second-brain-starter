@@ -110,7 +110,7 @@ export function applyEdit(file, op, expectedHash) {
   return { ok: true, backup, hash: hashOf(plan.after) };
 }
 
-function backupFile(file) {
+export function backupFile(file) {
   if (!existsSync(BACKUP_DIR)) mkdirSync(BACKUP_DIR, { recursive: true });
   // 20260802122721 (연월일시분초) — 15자를 자르면 끝에 점이 딸려온다
   const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);

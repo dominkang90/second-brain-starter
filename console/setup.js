@@ -126,7 +126,10 @@ export async function runInstall({ vaultPath, mode, withGit, withShortcuts }) {
   // 깔려 있는 AI 도구마다 한 벌씩 — 클로드와 코덱스가 같은 형식을 쓴다.
   const routerSrc = join(P.templates, "router-skill", "SKILL.md");
   if (existsSync(routerSrc)) {
-    const text = readFileSync(routerSrc, "utf8").replaceAll("{{VAULT}}", vaultPath);
+    // {{CONSOLE}}은 이 프로그램을 푼 자리다 — 창구 스킬이 진단 명령을 부를 때 쓴다
+    const text = readFileSync(routerSrc, "utf8")
+      .replaceAll("{{VAULT}}", vaultPath)
+      .replaceAll("{{CONSOLE}}", P.root);
     for (const { path: routerDst } of plan.routerSkills) {
       mkdirSync(dirname(routerDst), { recursive: true });
       // 이미 자기 창구를 쓰던 사람이 있을 수 있다. 말없이 날리지 않고 옆에 남긴다.

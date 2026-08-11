@@ -43,5 +43,6 @@ test("개인 맥락은 빈칸으로 남아 있다", () => {
 test("창구 스킬은 경로가 자리표시자다", () => {
   const t = readFileSync(join(ROOT, "templates", "router-skill", "SKILL.md"), "utf8");
   assert.ok(t.includes("{{VAULT}}"), "{{VAULT}} 자리표시자가 없다");
+  assert.ok(t.includes("{{CONSOLE}}"), "{{CONSOLE}} 자리표시자가 없다");
   assert.ok(!t.includes("C:\\Users"), "실제 경로가 남아 있다");
 });

@@ -39,6 +39,8 @@
 | `console/config.js` | 경로 계산(`paths`)과 설정 파일 읽고 쓰기. **설정에 담는 값은 위키 경로 하나뿐** |
 | `console/server.js` | HTTP 서버·라우팅·경로 접근 제한(`safePath`)·파일 감시(SSE) |
 | `console/setup.js` | 환경 점검·설치 계획·설치 실행 |
+| `console/diagnose.js` | 위키를 읽어 빈 칸·끊긴 고리·태그 문제를 센다. **아무것도 쓰지 않는다** |
+| `console/loop.js` | 점검 보고서 저장·비교, 태그 미리보기·일괄 적용, AI 프롬프트, 딴짓 감시 |
 | `console/scan.js` | 위키 폴더를 훑어 페이지·링크·건강 상태를 뽑는다 |
 | `console/pipeline.js` | 설정 파일들을 읽어 파이프라인 노드 그래프를 만든다 |
 | `console/edit.js` | 규칙·스킬 파일 편집(미리보기·적용·백업·되돌리기) |
