@@ -11,6 +11,7 @@ import { scanPipeline } from "./pipeline.js";
 import { readRouteTable, planEdit, applyEdit, listBackups, restoreBackup,
          listHooks, planHookToggle, applyHookToggle } from "./edit.js";
 import { listMcp, planMcp, applyMcp, refreshMcp } from "./mcp.js";
+import { 바깥에서온요청인가 } from "./origin-guard.js";
 import { startRun, stopRun, runState, planRun, gitStatus, subscribe as subscribeRun } from "./run.js";
 import { scanActivity } from "./activity.js";
 import { paths, readConfig, isInstalled } from "./config.js";
@@ -120,6 +121,14 @@ refreshMcp().then((rows) => console.log(`MCP 도구 ${rows.length}개 확인`)).
 const server = createServer((req, res) => {
   // 내 PC에서만 쓴다 — 바깥에서 들어오는 요청은 받지 않는다
   const url = new URL(req.url, `http://localhost:${PORT}`);
+
+  // 바깥 웹페이지가 이 서버에 명령하지 못하게 막는다.
+  // 화면 파일(/)은 그대로 두고, 일을 시키는 통로(/api)만 잠근다.
+  if (url.pathname.startsWith("/api/") && 바깥에서온요청인가(req, PORT)) {
+    res.writeHead(403, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ ok: false, error: "바깥에서 온 요청은 받지 않습니다" }));
+    return;
+  }
 
   // ── 설치 마법사 ────────────────────────────────────────────────
   // 위키가 아직 없을 때 쓰는 통로. 다른 API는 위키가 있다고 치고 도니까 이게 맨 앞이다.
