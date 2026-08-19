@@ -162,6 +162,20 @@ function recentDayDirs(codexHome, days) {
   return out;
 }
 
+// 코덱스 로그 한 덩이가 "어느 대화"에 속하는지 정한다.
+//
+// 실제 로그에서 확인한 것(2026-08-18):
+//   root     → payload.id 있음, parent_thread_id **없음**
+//   subagent → 둘 다 있음. parent가 진짜 부모 대화다
+//
+// 예전엔 parent_thread_id만 봐서, 사용자가 직접 연 대화(루트)가 통째로 버려졌다.
+// 제일 중요한 걸 놓치고 보조 작업만 보여준 셈이다.
+export function 코덱스스레드id(meta) {
+  const p = meta?.payload;
+  if (!p) return null;
+  return p.parent_thread_id || p.id || null;
+}
+
 export function scanCodex(codexHome) {
   let lines;
   try { lines = readFileSync(join(codexHome, "session_index.jsonl"), "utf8").split("\n").filter(Boolean); }
@@ -199,7 +213,7 @@ export function scanCodex(codexHome) {
           let o;
           try { o = JSON.parse(line); } catch { continue; }
           if (o.type === "session_meta") {
-            threadId = o.payload?.parent_thread_id;
+            threadId = 코덱스스레드id(o);
             subagent = o.payload?.thread_source === "subagent";
           } else if (o.type === "turn_context") {
             model = o.payload?.model || model;
