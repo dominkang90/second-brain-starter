@@ -14,6 +14,7 @@ import { listMcp, planMcp, applyMcp, refreshMcp } from "./mcp.js";
 import { 바깥에서온요청인가 } from "./origin-guard.js";
 import { startRun, stopRun, runState, planRun, gitStatus, subscribe as subscribeRun } from "./run.js";
 import { scanActivity } from "./activity.js";
+import { createWork, listWork, readWork, updateWork, attachSession } from "./work.js";
 import { paths, readConfig, isInstalled } from "./config.js";
 import { checkEnvironment, planInstall, runInstall } from "./setup.js";
 import { diagnose, localDate } from "./diagnose.js";
@@ -56,6 +57,12 @@ const EDITABLE = {
   router: join(CLAUDE_HOME, "skills", "wiki", "SKILL.md"),
   settings: join(CLAUDE_HOME, "settings.json"),
 };
+
+// 오더 내용의 첫 줄을 작업 제목으로 쓴다 — 사람이 목록에서 알아볼 수 있으면 된다
+function 제목만들기(prompt) {
+  const 첫줄 = String(prompt || "").trim().replace(String.fromCharCode(13), "").split(String.fromCharCode(10))[0];
+  return 첫줄.slice(0, 60) || "이름 없는 작업";
+}
 
 function readBody(req) {
   return new Promise((ok, fail) => {
@@ -230,6 +237,26 @@ const server = createServer((req, res) => {
 
   // ── 오더 (클로드에게 실제로 일 시키기) ───────────────────────────
   // ── 루프 (진단 → 처방) ───────────────────────────────────────
+  // ── 작업(WorkItem) ───────────────────────────────────────────
+  // 오더는 사라져도 작업은 남는다. "그거 이어서 해줘"의 근거가 여기다.
+  if (url.pathname.startsWith("/api/work")) {
+    const send = (o, code = 200) => {
+      res.writeHead(code, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify(o));
+    };
+    const act = url.pathname.slice("/api/work".length).replace(/^\//, "");
+    if (act === "list") return send({ ok: true, items: listWork(P.root) });
+    if (req.method !== "POST") return send({ ok: false, error: "POST로 보내주세요" }, 405);
+    readBody(req)
+      .then((body) => {
+        if (act === "create") return send(createWork(P.root, body));
+        if (act === "update") return send(updateWork(P.root, body.id, body.patch || {}));
+        return send({ ok: false, error: "모르는 요청입니다" }, 404);
+      })
+      .catch((err) => send({ ok: false, error: err.message }, 400));
+    return;
+  }
+
   if (url.pathname.startsWith("/api/loop")) {
     const send = (o, code = 200) => {
       res.writeHead(code, { "Content-Type": "application/json; charset=utf-8" });
@@ -307,7 +334,21 @@ const server = createServer((req, res) => {
           if (!p.ok) return send(p);
           return send({ ...p, git: await gitStatus(VAULT) });
         }
-        if (act === "start") return send(startRun({ prompt: String(body.prompt || ""), vault: VAULT, label: body.label }));
+        if (act === "start") {
+          const r = startRun({ prompt: String(body.prompt || ""), vault: VAULT, label: body.label });
+          // 오더는 반드시 어떤 작업에 속한다. 안 그러면 끝나는 순간 기록이 사라져
+          // 다음에 이어서 할 방법이 없다. 작업을 안 고르면 새로 하나 만든다.
+          if (r.ok) {
+            const w = body.workId ? readWork(P.root, body.workId)
+                                  : createWork(P.root, { title: 제목만들기(body.prompt) });
+            if (w && w.id) {
+              attachSession(P.root, w.id, { executor: "claude", sessionId: r.sessionId });
+              updateWork(P.root, w.id, { status: "running" });
+              r.workId = w.id;
+            }
+          }
+          return send(r);
+        }
         if (act === "stop") return send(stopRun());
         return send({ ok: false, error: "모르는 요청입니다" }, 404);
       })

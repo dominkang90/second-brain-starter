@@ -272,6 +272,7 @@
     <button data-tab="dec" aria-selected="false">결정</button>
     <button data-tab="health" aria-selected="false">건강</button>
   <button data-tab="loop">루프</button>
+    <button data-tab="work" aria-selected="false">작업</button>
   </nav>
 </header>
 <div class="modal" id="modal" hidden><div class="sheet" id="sheet"></div></div>
@@ -284,6 +285,14 @@
       <div class="sw-steps" id="sw-steps"></div>
       <div id="sw-body"></div>
       <div class="act" id="sw-actions"></div>
+    </div>
+  </section>
+  <section id="work" hidden>
+    <div class="card">
+      <h2>하던 일</h2>
+      <p class="note">오더를 걸면 여기에 쌓인다. 끝난 뒤에도 남아서, 설명을 다시 하지 않고 그 대화를 이어갈 수 있다.</p>
+      <div class="act"><button class="ghost" onclick="workLoad()">새로고침</button></div>
+      <div id="work-body"><p class="note">읽는 중…</p></div>
     </div>
   </section>
   <section id="loop" hidden>
@@ -366,12 +375,13 @@
 const FOLDER_COLOR = { "개념":"#5b2a6e", "요약":"#10b981", "인사이트":"#ff6b5b", "콘텐츠아이디어":"#f59e0b" };
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
-const TABS = ["pipe","act","map","dec","health","loop"];
+const TABS = ["pipe","act","map","dec","health","loop","work"];
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll("nav button").forEach(x => x.setAttribute("aria-selected", x === b));
   TABS.forEach(id => document.getElementById(id).hidden = (id !== b.dataset.tab));
   if (b.dataset.tab === "act") startActivityPolling(); else stopActivityPolling();
   if (b.dataset.tab === "loop") loopDiagnose();   // 진단은 사용량이 안 드니 열자마자 돌린다
+  if (b.dataset.tab === "work") workLoad();
 });
 
 // ── 설치 마법사 ────────────────────────────────────────────────
@@ -514,6 +524,48 @@ async function swBoot(){
   document.getElementById("setup").hidden = false;
   swWelcome();
   return true;                            // 마법사가 떴다
+}
+
+// ── 하던 일 ────────────────────────────────────────────────────
+// 오더는 끝나면 사라지지만 작업은 남는다. "그거 이어서 해줘"의 근거가 이것이다.
+const 작업상태이름 = { ready: "준비됨", running: "도는 중", paused: "멈춤",
+                       failed: "실패", completed: "끝남", draft: "초안",
+                       preview: "미리보기", needs_approval: "승인 대기", cancelled: "취소" };
+
+async function workLoad(){
+  const 통 = document.getElementById("work-body");
+  통.innerHTML = `<p class="note">읽는 중…</p>`;
+  const r = await (await fetch("/api/work/list")).json();
+  if (!r.ok) { 통.innerHTML = `<div class="warn">${esc(r.error || "읽지 못했습니다")}</div>`; return; }
+  if (!r.items.length) {
+    통.innerHTML = `<p class="note">아직 없습니다. 파이프라인 탭에서 오더를 걸면 여기에 생깁니다.</p>`;
+    return;
+  }
+  통.innerHTML = r.items.map(w => `
+    <div class="fold" style="padding:12px 14px">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <b style="font-size:14px">${esc(w.title)}</b>
+        <span class="badge ${w.status === "running" ? "b-brand" : ""}">${esc(작업상태이름[w.status] || w.status)}</span>
+        <span class="note" style="margin-left:auto">${esc(String(w.updatedAt || "").slice(0, 16).replace("T", " "))}</span>
+      </div>
+      ${w.nextAction ? `<div class="note" style="margin-top:6px">다음: ${esc(w.nextAction)}</div>` : ""}
+      <div class="act" style="margin-top:8px">
+        ${(w.sessions || []).map(s => `<button class="act-btn" onclick="workResume('${esc(s.executor)}','${esc(s.sessionId)}')">▶ ${esc(s.executor === "claude" ? "클로드" : "코덱스")}에서 이어서</button>`).join("")}
+        ${w.status !== "completed" ? `<button class="ghost" onclick="workDone('${esc(w.id)}')">끝냄으로 표시</button>` : ""}
+      </div>
+    </div>`).join("");
+}
+
+// 이어가기는 활동 탭이 이미 쓰는 통로를 그대로 쓴다 — 새 터미널 창에서 native resume
+async function workResume(executor, sessionId){
+  const r = await api("/api/activity/resume", { app: executor, id: sessionId });
+  if (!r.ok) { alert(r.error || "이어가지 못했습니다"); return; }
+}
+
+async function workDone(id){
+  const r = await api("/api/work/update", { id, patch: { status: "completed" } });
+  if (r.ok === false) { alert(r.error || "바꾸지 못했습니다"); return; }
+  await workLoad();
 }
 
 // ── 위키 루프 ──────────────────────────────────────────────────
