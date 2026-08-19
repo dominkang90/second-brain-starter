@@ -7,6 +7,7 @@
 // 되돌리기는 git에 기댄다 — 그래서 시작 전에 볼트가 깨끗한지 확인해 알려준다.
 
 import { spawn, execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 
 const CLAUDE_BIN = process.env.CLAUDE_BIN || "claude";
 
@@ -26,7 +27,7 @@ function emit(evt) {
 
 export function runState() {
   return current
-    ? { running: true, id: current.id, label: current.label, prompt: current.prompt,
+    ? { running: true, id: current.id, sessionId: current.sessionId, label: current.label, prompt: current.prompt,
         startedAt: current.startedAt, lines: current.lines.slice(-200) }
     : { running: false };
 }
@@ -55,12 +56,19 @@ const 안전도구 = "Read,Glob,Grep,Write,Edit";
 
 export function planRun(prompt, vault) {
   if (!prompt || !prompt.trim()) return { ok: false, error: "시킬 내용이 비어 있습니다" };
+  // 세션 ID를 **우리가 먼저 정해서** 넘긴다.
+  // 클로드가 알아서 만든 ID는 우리가 모르기 때문에, 나중에 "그거 이어서 해줘"를 못 한다.
+  // 실험(2026-08-18): 이렇게 넘기면 그 ID로 세션 파일이 생기고, --resume으로 앞 대화를
+  // 기억한 채 이어진다.
+  const sessionId = randomUUID();
   return {
     ok: true,
+    sessionId,
     args: ["-p", prompt.trim(),
            "--output-format", "stream-json", "--verbose",
            "--allowed-tools", 안전도구,
            "--permission-mode", "acceptEdits",
+           "--session-id", sessionId,
            "--add-dir", vault],
     cwd: vault,
   };
@@ -99,7 +107,7 @@ export function startRun({ prompt, vault, label }) {
   const child = spawn(CLAUDE_BIN, plan.args, {
     cwd: plan.cwd, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
   });
-  current = { id, label: label || "오더", prompt: prompt.trim(), startedAt: Date.now(), child, lines: [] };
+  current = { id, sessionId: plan.sessionId, label: label || "오더", prompt: prompt.trim(), startedAt: Date.now(), child, lines: [] };
 
   const push = (e) => { current.lines.push(e); emit({ id, ...e }); };
   push({ kind: "start", text: `시작: ${prompt.trim()}` });
@@ -134,7 +142,7 @@ export function startRun({ prompt, vault, label }) {
     current = null;
   });
 
-  return { ok: true, id, prompt: current.prompt };
+  return { ok: true, id, sessionId: plan.sessionId, prompt: current.prompt };
 }
 
 export function stopRun() {
