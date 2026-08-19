@@ -42,13 +42,25 @@ export function gitStatus(vault) {
   });
 }
 
+// 오더 버튼이 클로드에게 허용하는 도구.
+// 2026-08-18까지는 --dangerously-skip-permissions가 기본이라 위키 폴더에서 뭐든 할 수
+// 있었다(파일 삭제·임의 셸 명령 포함). 원격 공격은 origin-guard로 막았지만, 내가 누른
+// 오더까지 무제한일 이유는 없다.
+//
+// 실험으로 확인한 것(2026-08-18): 허용목록만 줘도 헤드리스(-p)에서 멈추지 않고,
+// 목록 밖 도구를 시키면 파일을 안 건드리고 "승인이 필요하다"고 말하고 끝난다.
+//
+// 위키 일(읽고·정리하고·페이지 쓰기)은 이걸로 다 된다. 커밋은 관제소나 사람이 한다.
+const 안전도구 = "Read,Glob,Grep,Write,Edit";
+
 export function planRun(prompt, vault) {
   if (!prompt || !prompt.trim()) return { ok: false, error: "시킬 내용이 비어 있습니다" };
   return {
     ok: true,
     args: ["-p", prompt.trim(),
            "--output-format", "stream-json", "--verbose",
-           "--dangerously-skip-permissions",
+           "--allowed-tools", 안전도구,
+           "--permission-mode", "acceptEdits",
            "--add-dir", vault],
     cwd: vault,
   };
